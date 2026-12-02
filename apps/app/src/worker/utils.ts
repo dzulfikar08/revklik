@@ -113,9 +113,39 @@ const BOT_UA_MARKERS = [
 	"ccbot",
 	"anthropic-ai",
 	"perplexitybot",
+	"perplexity-user",
 	"google-extended",
+	"googleother",
+	"google-inspectiontool",
+	"adsbot-google",
+	"mediapartners-google",
+	"storebot-google",
+	"feedfetcher-google",
 	"amazonbot",
+	"chatgpt-user",
+	"oai-searchbot",
+	"claude-user",
+	"claude-searchbot",
+	"duckassistbot",
+	"meta-externalagent",
+	"meta-externalfetcher",
 	"facebookexternalhit",
+	"facebookcatalog",
+	"cohere-ai",
+	"mistralai",
+	"pangubot",
+	"imagesift",
+	"diffbot",
+	"youbot",
+	"timpibot",
+	"ai2bot",
+	"omgili",
+	"img2dataset",
+	"msnbot",
+	"seznambot",
+	"qwantbot",
+	"ia_archiver",
+	"archive.org_bot",
 	"twitterbot",
 	"linkedinbot",
 	"embedly",
@@ -132,7 +162,9 @@ const BOT_UA_MARKERS = [
 	"screaming frog",
 	"dataforseo",
 	// Headless browsers & automation frameworks
-	"headlesschrome",
+	"headless",
+	"selenium",
+	"webdriver",
 	"phantomjs",
 	"slimerjs",
 	"puppeteer",
@@ -140,6 +172,8 @@ const BOT_UA_MARKERS = [
 	"lighthouse",
 	"pagespeed",
 	"chrome-lighthouse",
+	"gtmetrix",
+	"ptst/",
 	// HTTP libraries & scrapers (no real browser sends these)
 	"python-requests",
 	"python-urllib",
@@ -164,6 +198,14 @@ const BOT_UA_MARKERS = [
 	"statuscake",
 	"site24x7",
 	"cron-job.org",
+	// Internet-wide scanners
+	"zgrab",
+	"masscan",
+	"nuclei",
+	"censysinspect",
+	"expanse",
+	"bitsightbot",
+	"nmap",
 ];
 
 const BOT_UA_RE = new RegExp(BOT_UA_MARKERS.join("|"), "i");
@@ -249,10 +291,12 @@ export function classifyCrawler(ua: string | null | undefined): CrawlerClassific
 }
 
 // Hosting/cloud network organizations. Automation that ships a real browser UA
-// cannot be caught by the marker list above, so the ASN organization is the
-// remaining signal. Matched case-insensitively as substrings of Cloudflare's
+// cannot be caught by the marker list above, so the network is the remaining
+// signal. Matched case-insensitively as substrings of Cloudflare's
 // `asOrganization`. Consumer ISP orgs must never appear here: those are people.
-// This list is the tuning knob; add an org only after seeing it in crawler_hits.
+// This list is the tuning knob; add an org only after seeing it carry traffic
+// that never scrolls, clicks or stays. It is also what re-judges stored
+// sessions (sessions.as_org), so it must cover the names, not just the ASNs.
 const DATACENTER_AS_ORGS = [
 	"digitalocean",
 	"amazon",
@@ -260,16 +304,34 @@ const DATACENTER_AS_ORGS = [
 	"google cloud",
 	"google-cloud",
 	"google llc",
+	"youtube, llc",
+	// Meta's crawlers render pages with a real mobile UA from its own data centres
+	// (Prineville, Hillsboro, Gallatin, DeKalb, Sandston, Fort Worth...).
+	"meta platforms",
+	"facebook",
 	"ovh",
 	"hetzner",
 	"contabo",
 	"linode",
+	"akamai connected cloud",
 	"vultr",
 	"the constant company",
 	"oracle",
 	"alibaba",
 	"tencent",
+	// Tencent Cloud's Singapore registrant (AS139341/AS132203); its ranges are
+	// often published under the office address instead of a company name.
+	"aceville",
+	"collyer quay",
+	"huawei cloud",
+	"huawei-cloud",
+	"huawei clouds",
+	"huawei public cloud",
 	"bytedance",
+	"byteplus",
+	// Operators of AWS China (Beijing and Ningxia regions).
+	"sinnet",
+	"guanghuan xinwang",
 	"scaleway",
 	"leaseweb",
 	"colocrossing",
@@ -292,6 +354,15 @@ const DATACENTER_AS_ORGS = [
 	"hostinger",
 	"namecheap",
 	"godaddy",
+	"teraswitch",
+	"logicweb",
+	"hostroyale",
+	"xtom",
+	"globaltelehost",
+	"code200",
+	"hivelocity",
+	"psychz",
+	"quadranet",
 	"fastly",
 	"bunny",
 	"cloudflare",
@@ -301,6 +372,7 @@ const DATACENTER_AS_ORGS = [
 	"heroku",
 	"vercel",
 	"netlify",
+	"hubspot",
 	"censys",
 	"shodan",
 	"shadowserver",
@@ -309,19 +381,61 @@ const DATACENTER_AS_ORGS = [
 ];
 
 /**
+ * Hosting/cloud autonomous systems, by number (Cloudflare's `request.cf.asn`).
+ * The number catches ranges whose `asOrganization` is an address or a reseller
+ * name. Curated, not exhaustive: only networks that sell servers or run
+ * crawlers, never one that also carries consumer or corporate-VPN users
+ * (Cloudflare 13335 and Akamai 20940 carry iCloud Private Relay and WARP).
+ */
+export const DATACENTER_ASNS: ReadonlySet<number> = new Set([
+	// Amazon / AWS
+	16_509, 14_618, 8987,
+	// Google, Google Cloud, YouTube
+	15_169, 396_982, 19_527, 36_040, 43_515,
+	// Microsoft / Azure
+	8075, 8068, 8069,
+	// Meta
+	32_934, 63_293, 54_115,
+	// Apple (Applebot)
+	714, 6185,
+	// Alibaba Cloud
+	45_102, 37_963, 134_963,
+	// Tencent Cloud (AS139341 is Aceville, Tencent's Singapore registrant)
+	132_203, 45_090, 139_341,
+	// Huawei Cloud
+	136_907, 55_990,
+	// ByteDance / BytePlus
+	396_986, 138_699,
+	// Oracle Cloud
+	31_898,
+	// DigitalOcean, Linode (Akamai Connected Cloud), Vultr
+	14_061, 63_949, 20_473,
+	// OVH, Hetzner, Contabo, Scaleway
+	16_276, 35_540, 24_940, 213_230, 51_167, 12_876,
+	// Leaseweb, M247, Datacamp/CDN77, Hostinger, Zenlayer, G-Core
+	60_781, 16_265, 28_753, 9009, 60_068, 47_583, 21_859, 199_524,
+	// UpCloud, IONOS, netcup, Worldstream, i3D, servers.com
+	202_053, 8560, 197_540, 49_981, 49_544, 7979,
+	// ColoCrossing, Hostwinds, Hivelocity, Psychz, QuadraNet, TeraSwitch
+	36_352, 54_290, 29_802, 40_676, 8100, 397_423,
+]);
+
+/**
  * True when the request's network is a hosting/cloud provider rather than a
- * consumer ISP. Returns the matched organization name (for the crawler log) or
- * null for networks treated as human. `asOrganization` comes from
- * Cloudflare's `request.cf`; it is undefined in local dev and in tests.
+ * consumer ISP. Returns a label for the crawler log (the organization name, or
+ * `AS<number>` when only the number matched) or null for networks treated as
+ * human. Both values come from Cloudflare's `request.cf`; they are undefined in
+ * local dev and in tests.
  */
 export function classifyDatacenterVisitor(
 	asOrganization: string | null | undefined,
+	asn?: number | null,
 ): string | null {
-	if (!asOrganization) return null;
-	const lower = asOrganization.toLowerCase();
-	for (const org of DATACENTER_AS_ORGS) {
-		if (lower.includes(org)) return asOrganization;
+	if (asOrganization) {
+		const lower = asOrganization.toLowerCase();
+		if (DATACENTER_AS_ORGS.some((org) => lower.includes(org))) return asOrganization;
 	}
+	if (typeof asn === "number" && DATACENTER_ASNS.has(asn)) return asOrganization || `AS${asn}`;
 	return null;
 }
 

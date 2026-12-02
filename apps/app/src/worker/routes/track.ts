@@ -142,10 +142,13 @@ trackRoutes.post("/track", async (c) => {
 	const cfRegion = (cf?.region as string) ?? null;
 	const cfCity = (cf?.city as string) ?? null;
 	const cfAsOrg = (cf?.asOrganization as string | undefined) ?? null;
+	const cfAsn = typeof cf?.asn === "number" ? cf.asn : null;
 	// Present only on Cloudflare Bot Management plans.
 	const cfBotManagement = cf?.botManagement as
-		| { score?: number; verifiedBot?: boolean }
+		| { score?: number; verifiedBot?: boolean; verifiedBotCategory?: string }
 		| undefined;
+	const cfVerifiedBot =
+		cfBotManagement?.verifiedBot === true || !!cfBotManagement?.verifiedBotCategory;
 
 	// Support batch (array) or single event
 	const payloads: TrackEventPayload[] = Array.isArray(raw) ? raw : [raw];
@@ -163,7 +166,7 @@ trackRoutes.post("/track", async (c) => {
 	// always a silent success so the tracker never retries. UA-based only;
 	// datacenter IPs that spoof a real browser UA are not caught here.
 	const botUa = c.req.header("user-agent");
-	if (isBotUserAgent(botUa) || cfBotManagement?.verifiedBot === true) {
+	if (isBotUserAgent(botUa) || cfVerifiedBot) {
 		const hit = classifyCrawler(botUa);
 		const botSiteId = payloads[0]?.s;
 		if (hit && botSiteId) {
@@ -200,7 +203,7 @@ trackRoutes.post("/track", async (c) => {
 	// branch above cannot see it, and these requests inflate every human metric
 	// (a datacenter "visitor" scrolls a whole page in under a second and never
 	// converts). Recorded in crawler_hits so the traffic stays auditable.
-	const dcOrg = classifyDatacenterVisitor(cfAsOrg);
+	const dcOrg = classifyDatacenterVisitor(cfAsOrg, cfAsn);
 	if (dcOrg) {
 		const dcSiteId = payloads[0]?.s;
 		const dcPath = payloads[0]?.p ?? null;
@@ -272,6 +275,7 @@ trackRoutes.post("/track", async (c) => {
 	const botReason = classifyIngestSignals({
 		city: cfCity,
 		asOrganization: cfAsOrg,
+		asn: cfAsn,
 		botScore: cfBotManagement?.score,
 		webdriver: payloads.some((p) => p.wd === 1),
 		probeFields: payloads.flatMap((p) => [p.r, p.p, p.us, p.um, p.uc, p.ut, p.uco]),
@@ -450,6 +454,7 @@ trackRoutes.post("/track", async (c) => {
 					bot_reason: botReason,
 					active_seconds: 0,
 					as_org: cfAsOrg,
+					asn: cfAsn,
 				})
 				// A sid already owned by another site is never updated from this site's payload.
 				.onConflict((oc) =>

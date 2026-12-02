@@ -90,6 +90,8 @@ export interface SessionTable {
 	active_seconds: number | null;
 	/** Cloudflare ASN organization of the first request, kept for reclassification. */
 	as_org: string | null;
+	/** Cloudflare ASN of the first request (null before schema v29), kept for reclassification. */
+	asn: Defaulted<number | null>;
 	/** Canonical traffic source of the session's entry, stamped at insert. */
 	source: Defaulted<string | null>;
 }

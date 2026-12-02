@@ -25,6 +25,42 @@ describe("isBotUserAgent", () => {
 		expect(isBotUserAgent("UptimeRobot/2.0")).toBe(true);
 	});
 
+	it("flags AI agents, Meta fetchers, audit tools and automation markers", () => {
+		for (const ua of [
+			"Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko); compatible; ChatGPT-User/1.0; +https://openai.com/bot",
+			"Mozilla/5.0 (compatible; OAI-SearchBot/1.0; +https://openai.com/searchbot)",
+			"Mozilla/5.0 (compatible; Claude-User/1.0; +Claude-User@anthropic.com)",
+			"Mozilla/5.0 (compatible; Perplexity-User/1.0; +https://perplexity.ai/perplexity-user)",
+			"meta-externalagent/1.1 (+https://developers.facebook.com/docs/sharing/webmasters/crawler)",
+			"facebookexternalhit/1.1 (+http://www.facebook.com/externalhit_uatext.php)",
+			"Mozilla/5.0 (Linux; Android 11; moto g power (2022)) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/109.0.0.0 Mobile Safari/537.36 Chrome-Lighthouse",
+			"Mozilla/5.0 (compatible; Bytespider; spider-feedback@bytedance.com)",
+			"Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/131.0.0.0 Safari/537.36",
+			"Mozilla/5.0 (compatible; GoogleOther)",
+			"Mozilla/5.0 zgrab/0.x",
+		]) {
+			expect(isBotUserAgent(ua)).toBe(true);
+		}
+	});
+
+	it("gates every UA the crawler registry names", () => {
+		for (const ua of [
+			"ChatGPT-User/1.0",
+			"OAI-SearchBot/1.0",
+			"Claude-SearchBot/1.0",
+			"DuckAssistBot/1.0",
+			"cohere-ai",
+			"MistralAI-User/1.0",
+			"PanguBot",
+			"ImageSift",
+			"Diffbot/0.1",
+			"YouBot",
+		]) {
+			expect(isBotUserAgent(ua)).toBe(true);
+			expect(classifyCrawler(ua)?.category).not.toBe("other");
+		}
+	});
+
 	it("keeps real browsers", () => {
 		const macChrome =
 			"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36";
@@ -133,6 +169,36 @@ describe("classifyDatacenterVisitor", () => {
 		expect(classifyDatacenterVisitor("M247 Europe SRL")).toBe("M247 Europe SRL");
 	});
 
+	it("flags Meta, Tencent, Huawei and ByteDance clouds seen in visitor data", () => {
+		for (const org of [
+			"Meta Platforms Ireland Limited",
+			"Facebook, Inc.",
+			"ACEVILLE PTE.LTD.",
+			"16 COLLYER QUAY # 18-29 INCOME AT RAFFLES",
+			"6 COLLYER QUAY",
+			"Huawei-Cloud-SG",
+			"Huawei Cloud Singapore Region",
+			"Huawei Public Cloud Service (Huawei Software Technologies Ltd.Co)",
+			"BYTEPLUS",
+			"TeraSwitch Networks Inc.",
+			"Beijing Sinnet Technology Co., Ltd.",
+		]) {
+			expect(classifyDatacenterVisitor(org)).toBe(org);
+		}
+	});
+
+	it("flags hosting ASNs whatever the organization is called", () => {
+		expect(classifyDatacenterVisitor("Some Reseller Pte Ltd", 132_203)).toBe(
+			"Some Reseller Pte Ltd",
+		);
+		expect(classifyDatacenterVisitor(null, 32_934)).toBe("AS32934");
+		expect(classifyDatacenterVisitor(undefined, 16_509)).toBe("AS16509");
+		// Consumer networks and Private Relay egress (Cloudflare 13335, Akamai 20940) by number.
+		expect(classifyDatacenterVisitor("PT Telekomunikasi Indonesia", 7713)).toBeNull();
+		expect(classifyDatacenterVisitor(null, 20_940)).toBeNull();
+		expect(classifyDatacenterVisitor(null, null)).toBeNull();
+	});
+
 	it("keeps consumer ISPs, mobile carriers, and missing geo untouched", () => {
 		expect(classifyDatacenterVisitor("SINGTEL-AS-AP Singapore Telecom")).toBeNull();
 		expect(classifyDatacenterVisitor("TELKOMNET-AS-AP PT Telkom Indonesia")).toBeNull();
@@ -140,6 +206,12 @@ describe("classifyDatacenterVisitor", () => {
 		expect(classifyDatacenterVisitor("Deutsche Telekom AG")).toBeNull();
 		expect(classifyDatacenterVisitor("Vodafone GmbH")).toBeNull();
 		expect(classifyDatacenterVisitor("A1 Telekom Austria")).toBeNull();
+		expect(
+			classifyDatacenterVisitor("PT. Telekomunikasi Selular (Telkomsel) Indonesia"),
+		).toBeNull();
+		expect(classifyDatacenterVisitor("Biznet Networks")).toBeNull();
+		expect(classifyDatacenterVisitor("Orange Espagne SA")).toBeNull();
+		expect(classifyDatacenterVisitor("Charter Communications Inc")).toBeNull();
 		expect(classifyDatacenterVisitor(null)).toBeNull();
 		expect(classifyDatacenterVisitor(undefined)).toBeNull();
 		expect(classifyDatacenterVisitor("")).toBeNull();
