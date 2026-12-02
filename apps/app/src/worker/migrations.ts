@@ -7,7 +7,7 @@ import { newSiteSalt, SALTED_FINGERPRINT_PREFIX, saltFingerprint } from "./lib/v
  * Version the live schema must reach. Bump it whenever a step is appended to
  * VERSIONED_STEPS; a DB already at this version costs one SELECT per isolate.
  */
-export const SCHEMA_VERSION = 28;
+export const SCHEMA_VERSION = 29;
 
 const migrated = new WeakSet<D1Database>();
 
@@ -149,6 +149,12 @@ const VERSIONED_STEPS: MigrationStep[] = [
 		version: 28,
 		// App Store impressions / product page views per day and source (lib/appstoreconnect.ts).
 		run: ascSourcesSchema,
+	},
+	{
+		version: 29,
+		// Cloudflare ASN of a session's first request, so datacenter rules keyed on the
+		// network number can re-judge stored sessions (lib/bot-detection.ts).
+		run: (d1) => runDdl(d1, "ALTER TABLE sessions ADD COLUMN asn INTEGER"),
 	},
 ];
 

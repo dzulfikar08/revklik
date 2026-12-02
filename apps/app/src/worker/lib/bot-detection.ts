@@ -44,6 +44,11 @@ export const DATACENTER_CITIES: readonly string[] = [
 	"council bluffs",
 	"moses lake",
 	"quincy",
+	// Meta data-centre towns, for sessions stored before as_org was recorded.
+	"prineville",
+	"sandston",
+	"los lunas",
+	"clonee",
 ];
 
 /** Cloudflare Bot Management score below this is automated (1 = certainly a bot). */
@@ -100,6 +105,8 @@ export interface IngestSignals {
 	probeFields?: Array<string | null | undefined>;
 	city?: string | null;
 	asOrganization?: string | null;
+	/** `request.cf.asn`. */
+	asn?: number | null;
 	/** `request.cf.botManagement.score`; only present on Cloudflare Bot Management plans. */
 	botScore?: number | null;
 	/** Tracker-reported `navigator.webdriver` (set by Selenium, Playwright, Puppeteer). */
@@ -117,7 +124,7 @@ export function classifyIngestSignals(signals: IngestSignals): BotReason | null 
 		return "bot_score";
 	}
 	if (signals.probeFields && hasProbePayload(...signals.probeFields)) return "probe_payload";
-	if (classifyDatacenterVisitor(signals.asOrganization)) return "datacenter_org";
+	if (classifyDatacenterVisitor(signals.asOrganization, signals.asn)) return "datacenter_org";
 	if (isDatacenterCity(signals.city)) return "datacenter_city";
 	return null;
 }
@@ -128,6 +135,8 @@ export interface SessionFeatures {
 	os: string | null;
 	deviceType: string | null;
 	asOrg: string | null;
+	/** Null for sessions stored before the ASN was recorded. */
+	asn?: number | null;
 	events: number;
 	pageviews: number;
 	clicks: number;
@@ -150,7 +159,7 @@ export function classifySession(f: SessionFeatures): BotReason | null {
 	if (f.existingReason && INGEST_ONLY_REASONS[f.existingReason]) {
 		return f.existingReason as BotReason;
 	}
-	if (classifyDatacenterVisitor(f.asOrg)) return "datacenter_org";
+	if (classifyDatacenterVisitor(f.asOrg, f.asn)) return "datacenter_org";
 	if (isDatacenterCity(f.city)) return "datacenter_city";
 	if (
 		f.maxScrollSameMs >= SCROLL_BURST_MIN_EVENTS &&

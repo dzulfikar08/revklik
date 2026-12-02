@@ -30,6 +30,7 @@ interface SessionRow {
 	os: string | null;
 	device_type: string | null;
 	as_org: string | null;
+	asn: number | null;
 	is_bot: number;
 	bot_reason: string | null;
 }
@@ -65,7 +66,7 @@ export async function reclassifyBots(
 	const [sessionRows, aggRows, scrollRows, burstRows] = await Promise.all([
 		d1
 			.prepare(
-				"SELECT id, city, os, device_type, as_org, is_bot, bot_reason FROM sessions WHERE site_id = ?1 AND started_at >= ?2",
+				"SELECT id, city, os, device_type, as_org, asn, is_bot, bot_reason FROM sessions WHERE site_id = ?1 AND started_at >= ?2",
 			)
 			.bind(siteId, since)
 			.all<SessionRow>(),
@@ -122,6 +123,7 @@ export async function reclassifyBots(
 			os: row.os,
 			deviceType: row.device_type,
 			asOrg: row.as_org,
+			asn: row.asn,
 			events: Number(a?.n ?? 0),
 			pageviews: Number(a?.pv ?? 0),
 			clicks: Number(a?.cl ?? 0),

@@ -109,6 +109,66 @@ describe("POST /track datacenter exclusion", () => {
 		]);
 	});
 
+	it("drops Meta's data-centre renderers and hosting ASNs with an unrecognised name", async () => {
+		const db = new Database(":memory:");
+		await createTables(db);
+		const meta = await track(db, {
+			country: "US",
+			city: "Prineville",
+			asOrganization: "Meta Platforms Ireland Limited",
+			asn: 32_934,
+		});
+		const tencent = await track(db, {
+			country: "SG",
+			city: "Singapore",
+			asOrganization: "Unnamed Reseller",
+			asn: 132_203,
+		});
+		const numberOnly = await track(db, { country: "US", city: "Boardman", asn: 16_509 });
+
+		expect([meta.body.excluded, tencent.body.excluded, numberOnly.body.excluded]).toEqual([
+			true,
+			true,
+			true,
+		]);
+		expect(db.prepare("SELECT COUNT(*) AS n FROM events").get()).toEqual({ n: 0 });
+		expect(db.prepare("SELECT bot FROM crawler_hits ORDER BY bot").all()).toEqual([
+			{ bot: "datacenter:AS16509" },
+			{ bot: "datacenter:Meta Platforms Ireland Limited" },
+			{ bot: "datacenter:Unnamed Reseller" },
+		]);
+	});
+
+	it("drops Cloudflare verified bots that send a browser user agent", async () => {
+		const db = new Database(":memory:");
+		await createTables(db);
+		const { body } = await track(db, {
+			country: "US",
+			asOrganization: "Comcast Cable Communications, LLC",
+			botManagement: {
+				score: 99,
+				verifiedBot: false,
+				verifiedBotCategory: "Search Engine Crawler",
+			},
+		});
+		expect(body.excluded).toBe(true);
+		expect(db.prepare("SELECT COUNT(*) AS n FROM events").get()).toEqual({ n: 0 });
+	});
+
+	it("keeps the network number on a human session for later re-judging", async () => {
+		const db = new Database(":memory:");
+		await createTables(db);
+		await track(db, {
+			country: "ID",
+			city: "Surabaya",
+			asOrganization: "PT Telekomunikasi Indonesia",
+			asn: 7713,
+		});
+		expect(db.prepare("SELECT as_org, asn, is_bot FROM sessions").all()).toEqual([
+			{ as_org: "PT Telekomunikasi Indonesia", asn: 7713, is_bot: 0 },
+		]);
+	});
+
 	it("does not classify a consumer ISP pageview as bot traffic", async () => {
 		const db = new Database(":memory:");
 		await createTables(db);

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import { Database } from "bun:sqlite";
 import { createDb } from "../db";
-import { getOverviewStats, getReferrers } from "../queries/analytics";
+import { executePlan, getOverviewStats, getReferrers, planGeo } from "../queries/analytics";
 import {
 	classifyIngestSignals,
 	hasProbePayload,
@@ -100,6 +100,12 @@ describe("classifyIngestSignals", () => {
 		expect(classifyIngestSignals({ botScore: 5 })).toBe("bot_score");
 		expect(classifyIngestSignals({ asOrganization: "Hetzner Online GmbH" })).toBe("datacenter_org");
 		expect(classifyIngestSignals({ city: "Ashburn" })).toBe("datacenter_city");
+		expect(classifyIngestSignals({ asOrganization: "Meta Platforms Ireland Limited" })).toBe(
+			"datacenter_org",
+		);
+		expect(classifyIngestSignals({ asOrganization: "6 COLLYER QUAY", asn: 132_203 })).toBe(
+			"datacenter_org",
+		);
 		expect(classifyIngestSignals({ city: "Surabaya", botScore: 90 })).toBeNull();
 		expect(classifyIngestSignals({})).toBeNull();
 	});
@@ -129,6 +135,13 @@ describe("classifySession", () => {
 
 	it("flags datacenter cities and passive Linux hits, and keeps ingest-only verdicts", () => {
 		expect(classifySession(features({ city: "Ashburn" }))).toBe("datacenter_city");
+		expect(classifySession(features({ city: "Prineville" }))).toBe("datacenter_city");
+		expect(classifySession(features({ asOrg: "Meta Platforms Ireland Limited" }))).toBe(
+			"datacenter_org",
+		);
+		expect(classifySession(features({ asOrg: "Unknown Pte Ltd", asn: 139_341 }))).toBe(
+			"datacenter_org",
+		);
 		expect(classifySession(features({ os: "Linux", events: 1, pageviews: 1 }))).toBe(
 			"passive_linux_hit",
 		);
@@ -253,6 +266,41 @@ describe("reclassifyBots", () => {
 		const again = await reclassifyBots(d1, { siteId: "s1" });
 		expect(again.flagged).toBe(0);
 		expect(again.bots).toBe(2);
+	});
+
+	it("re-judges stored sessions by their network and drops them from the geo breakdown", async () => {
+		const { db, d1 } = await migratedDb();
+		const t0 = Date.now() - 2 * 3_600_000;
+		const visits = [
+			{ id: "meta", city: "Prineville", org: "Meta Platforms Ireland Limited", asn: null },
+			{ id: "tencent", city: "Singapore", org: "ACEVILLE PTE.LTD.", asn: null },
+			{ id: "by-asn", city: "Singapore", org: "Unnamed Pte Ltd", asn: 132_203 },
+			{ id: "person", city: "Madrid", org: "Orange Espagne SA", asn: 12_479 },
+		];
+		for (const v of visits) {
+			db.prepare(
+				"INSERT INTO sessions (id, site_id, visitor_id, started_at, city, os, device_type, as_org, asn) VALUES (?, 's1', ?, ?, ?, 'Windows', 'desktop', ?, ?)",
+			).run(v.id, `v-${v.id}`, iso(t0), v.city, v.org, v.asn);
+			db.prepare("INSERT INTO visitor_profiles (id, site_id, visitor_id) VALUES (?, 's1', ?)").run(
+				`vp-${v.id}`,
+				`v-${v.id}`,
+			);
+			seedEvent(db, { session: v.id, visitor: `v-${v.id}`, ts: iso(t0), city: v.city });
+			seedEvent(db, {
+				session: v.id,
+				visitor: `v-${v.id}`,
+				ts: iso(t0, 30_000),
+				type: "custom",
+				name: "click",
+			});
+		}
+
+		const run = await reclassifyBots(d1, { siteId: "s1" });
+		expect(run.byReason).toEqual({ datacenter_org: 3 });
+		expect(db.query("SELECT COUNT(*) AS n FROM events WHERE is_bot = 1").get()).toEqual({ n: 6 });
+
+		const geo = await executePlan(createDb(d1), planGeo(createDb(d1), "s1", iso(t0, -1000), 10));
+		expect(geo.map((r) => r.city)).toEqual(["Madrid"]);
 	});
 
 	it("caps each idle gap so an abandoned tab adds 30 minutes, not hours", async () => {
